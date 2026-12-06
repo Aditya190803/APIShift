@@ -8,6 +8,9 @@
   "files": [
     "dist"
   ],
+  "engines": {
+    "node": ">=22"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -27,14 +30,14 @@
     "test:live": "bun run build && bun test/live-openrouter.mjs"
   },
   "dependencies": {
-    "@ai-sdk/google": "^3.0.80",
-    "@ai-sdk/openai": "^3.0.67",
-    "ai": "^6.0.193",
-    "zod": "^4.4.3"
+    "@ai-sdk/google": "^4.0.130",
+    "@ai-sdk/openai": "^4.0.129",
+    "ai": "^7.0.184",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^25.9.1",
-    "tsup": "^8.5.1",
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
     "typescript": "^6.0.3"
   }
 }
