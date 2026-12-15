@@ -70,4 +70,3 @@ def test_openrouter_rate_limit_error_carries_retry_after():
             assert getattr(exc, "retry_after_seconds", None) == 9
         else:
             raise AssertionError("expected rate-limit exception")
-
