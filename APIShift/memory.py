@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 
 class JsonMemoryStore:
@@ -19,8 +19,17 @@ class JsonMemoryStore:
     def append_message(self, message: Dict[str, str]) -> None:
         self._append({"type": "message", "message": message})
 
-    def append_summary(self, summary: str) -> None:
-        self._append({"type": "summary", "summary": summary})
+    def append_summary(self, summary: str, summarized_count: Optional[int] = None) -> None:
+        """Persist a summary snapshot.
+
+        `summarized_count` is how many of the stored messages, counted from the
+        start of the file, the summary already covers. Reloading uses it so
+        those messages are not summarized a second time.
+        """
+        record: Dict[str, object] = {"type": "summary", "summary": summary}
+        if summarized_count is not None:
+            record["summarized_count"] = int(summarized_count)
+        self._append(record)
 
     def load_messages(self) -> List[Dict[str, str]]:
         messages: List[Dict[str, str]] = []
@@ -32,11 +41,21 @@ class JsonMemoryStore:
         return messages
 
     def load_summary(self) -> str:
+        return self.load_summary_state()[0]
+
+    def load_summary_state(self) -> Tuple[str, Optional[int]]:
+        """Return the latest summary and how many stored messages it covers.
+
+        The count is None for files written before it was recorded.
+        """
         summary = ""
+        summarized_count: Optional[int] = None
         for record in self._iter_records():
             if record.get("type") == "summary":
                 summary = str(record.get("summary", ""))
-        return summary
+                raw_count = record.get("summarized_count")
+                summarized_count = raw_count if isinstance(raw_count, int) and raw_count >= 0 else None
+        return summary, summarized_count
 
     def clear(self) -> None:
         self.path.write_text("", encoding="utf-8")

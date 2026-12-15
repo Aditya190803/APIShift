@@ -62,11 +62,34 @@ class Conversation:
         self.max_context_tokens = max_context_tokens
         self.token_counter = token_counter
 
-        self.history: List[Dict[str, str]] = self.memory_store.load_messages() if self.memory_store else []
-        self.summary: str = self.memory_store.load_summary() if self.memory_store else ""
+        self.history: List[Dict[str, str]] = []
+        self.summary: str = ""
+        # Number of messages, from the start of the persisted log, that are
+        # already folded into `summary` and no longer kept in `history`.
+        self._summarized_count = 0
+        if self.memory_store:
+            self._load_memory()
         self.current_provider_index = 0
         self.last_route: Optional[Dict[str, Any]] = None
         self._initialize_faiss()
+
+    def _load_memory(self):
+        messages = self.memory_store.load_messages()
+        summary, summarized_count = self.memory_store.load_summary_state()
+        if summarized_count is None:
+            # Older memory files do not record how far the summary reaches.
+            # Before this was tracked, every message beyond the newest
+            # `max_history_length` had already been summarized when trimmed.
+            summarized_count = (
+                max(0, len(messages) - self.max_history_length) if summary else 0
+            )
+        summarized_count = min(summarized_count, len(messages))
+        self.summary = summary
+        self._summarized_count = summarized_count
+        self.history = messages[summarized_count:]
+        # A smaller max_history_length than last time leaves extra messages;
+        # fold only those into the summary.
+        self._trim_history()
 
     @classmethod
     def from_gemini_key_pool(
@@ -229,8 +252,9 @@ class Conversation:
         if len(combined) > self.summary_max_chars:
             combined = combined[-self.summary_max_chars :]
         self.summary = combined
+        self._summarized_count += len(trimmed)
         if self.memory_store:
-            self.memory_store.append_summary(self.summary)
+            self.memory_store.append_summary(self.summary, self._summarized_count)
 
     def _trim_history(self):
         if len(self.history) <= self.max_history_length:
@@ -388,6 +412,7 @@ class Conversation:
     def clear_history(self):
         self.history.clear()
         self.summary = ""
+        self._summarized_count = 0
         if self.memory_store:
             self.memory_store.clear()
         self.faiss_data.clear()

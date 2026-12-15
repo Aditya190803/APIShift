@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -70,3 +71,43 @@ def test_openrouter_rate_limit_error_carries_retry_after():
             assert getattr(exc, "retry_after_seconds", None) == 9
         else:
             raise AssertionError("expected rate-limit exception")
+
+
+def _summary_lines(summary: str, needle: str) -> int:
+    return sum(1 for line in summary.splitlines() if line == needle)
+
+
+def test_reloaded_memory_does_not_summarize_old_messages_twice(tmp_path: Path):
+    memory_path = str(tmp_path / "memory.jsonl")
+    provider = MagicMock()
+    provider.generate_response.side_effect = lambda messages, **kwargs: "ok"
+    provider.api_keys = ["key"]
+
+    first = Conversation([provider], memory_path=memory_path, max_history_length=4, enable_rag=False)
+    for index in range(4):
+        first.send_message(f"question {index}")
+
+    summary_before = first.summary
+    assert _summary_lines(summary_before, "user: question 0") == 1
+
+    second = Conversation([provider], memory_path=memory_path, max_history_length=4, enable_rag=False)
+    assert second.summary == summary_before
+    assert second.get_history() == first.get_history()
+
+    second.send_message("question 4")
+
+    assert _summary_lines(second.summary, "user: question 0") == 1
+    assert _summary_lines(second.summary, "user: question 2") == 1
+    assert len(second.get_history()) == 4
+
+
+def test_reload_reads_memory_files_without_summarized_count(tmp_path: Path):
+    memory_path = tmp_path / "memory.jsonl"
+    records = [{"type": "message", "message": {"role": "user", "content": f"m{index}"}} for index in range(6)]
+    records.append({"type": "summary", "summary": "user: m0\nuser: m1"})
+    memory_path.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+
+    conversation = Conversation([], memory_path=str(memory_path), max_history_length=4, enable_rag=False)
+
+    assert [message["content"] for message in conversation.get_history()] == ["m2", "m3", "m4", "m5"]
+    assert conversation.summary == "user: m0\nuser: m1"
