@@ -5,6 +5,7 @@ import {
   type ModelMessage,
 } from 'ai';
 import { approximateTokenCount, normalizeMessageContent, packMessagesToTokenBudget } from './context';
+import { parseDurationMs } from './duration';
 import type {
   APIShiftOptions,
   KeyRotationStrategy,
@@ -51,7 +52,7 @@ function parseRetryAfter(value?: string): number | undefined {
 function parseReset(value?: string): number | undefined {
   if (!value) return undefined;
   const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return undefined;
+  if (!Number.isFinite(numeric)) return parseDurationMs(value);
   return Math.max(0, numeric > 1_000_000_000 ? numeric * 1000 - Date.now() : numeric * 1000);
 }
 
