@@ -1,5 +1,6 @@
 import abc
 import json
+import re
 import time
 from email.utils import parsedate_to_datetime
 from typing import Any, Dict, Iterator, List, Optional
@@ -177,13 +178,29 @@ def _parse_retry_after(value: Optional[str]) -> Optional[float]:
             return None
 
 
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
+_DURATION_UNITS = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+
+
+def _parse_duration(value: str) -> Optional[float]:
+    """Parse Go-style durations such as "7.66s", "2m59.56s" or "500ms".
+
+    Groq and OpenAI send `x-ratelimit-reset-*` headers in this form.
+    """
+    text = value.strip().lower()
+    parts = list(_DURATION_PART.finditer(text))
+    if not parts or "".join(part.group(0) for part in parts) != text:
+        return None
+    return sum(float(part.group(1)) * _DURATION_UNITS[part.group(2)] for part in parts)
+
+
 def _parse_epoch_or_delta(value: Optional[str]) -> Optional[float]:
     if not value:
         return None
     try:
         parsed = float(value)
     except ValueError:
-        return None
+        return _parse_duration(value)
     # Values larger than a recent epoch are absolute reset times.
     if parsed > 1_000_000_000:
         return max(0.0, parsed - time.time())
@@ -394,10 +411,14 @@ class OpenRouterProvider(LLMProvider):
         priority: int = 20,
         app_name: Optional[str] = None,
         site_url: Optional[str] = None,
+        timeout: Optional[float] = 120.0,
     ):
         super().__init__(
             api_keys, name="OpenRouterProvider", free_tier=free_tier, priority=priority
         )
+        # Seconds to wait for a connection or for the next bytes of a reply.
+        # None waits forever.
+        self.timeout = timeout
         self.base_url = base_url
         self.model = model
         self.app_name = app_name
@@ -418,7 +439,9 @@ class OpenRouterProvider(LLMProvider):
         payload = {"model": self.model, "messages": messages, **kwargs}
 
         try:
-            response = requests.post(self.base_url, headers=self._headers(), json=payload)
+            response = requests.post(
+                self.base_url, headers=self._headers(), json=payload, timeout=self.timeout
+            )
             if not response.ok:
                 if self._detect_rate_limit(response):
                     raise _rate_limit_error("OpenRouterProvider", response)
@@ -446,7 +469,7 @@ class OpenRouterProvider(LLMProvider):
         payload = {"model": self.model, "messages": messages, **kwargs, "stream": True}
 
         try:
-            with httpx.Client() as client:
+            with httpx.Client(timeout=self.timeout) as client:
                 with client.stream(
                     "POST", self.base_url, headers=self._headers(), json=payload
                 ) as response:

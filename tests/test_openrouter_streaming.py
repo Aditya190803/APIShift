@@ -29,6 +29,7 @@ def test_openrouter_streaming_success():
         mock_client.return_value.__enter__.return_value.stream.assert_called_once()
         args, kwargs = mock_client.return_value.__enter__.return_value.stream.call_args
         assert kwargs["json"]["stream"] is True
+        assert mock_client.call_args.kwargs["timeout"] == 120.0
 
 
 def test_openrouter_streaming_rate_limit():
