@@ -55,8 +55,16 @@ function parseReset(value?: string): number | undefined {
   return Math.max(0, numeric > 1_000_000_000 ? numeric * 1000 - Date.now() : numeric * 1000);
 }
 
+// AI SDK wraps exhausted retries in a RetryError; the provider's own error
+// (with status code and headers) is its `lastError`.
+function unwrapError(error: any): any {
+  return error?.lastError ?? error;
+}
+
 function retryAfterMs(error: any): number | undefined {
-  const headers = error?.headers ?? error?.response?.headers ?? error?.cause?.headers;
+  const source = unwrapError(error);
+  const headers =
+    source?.responseHeaders ?? source?.headers ?? source?.response?.headers ?? source?.cause?.headers;
   const candidates = [
     parseRetryAfter(headerValue(headers, 'retry-after')),
     parseReset(headerValue(headers, 'x-ratelimit-reset')),
@@ -65,6 +73,23 @@ function retryAfterMs(error: any): number | undefined {
     parseReset(headerValue(headers, 'x-ratelimit-reset-after')),
   ].filter((value): value is number => value !== undefined);
   return candidates.length > 0 ? Math.max(...candidates) : undefined;
+}
+
+/**
+ * Return a view of an AI SDK result with a replaced `textStream`.
+ *
+ * Results are class instances whose fields (`text`, `usage`, `fullStream`,
+ * `toUIMessageStreamResponse()`, ...) live on the prototype, so object spread
+ * would drop them. A proxy keeps them working.
+ */
+function withTextStream<T extends object>(result: T, textStream: AsyncIterable<string>): T {
+  return new Proxy(result, {
+    get(target, property) {
+      if (property === 'textStream') return textStream;
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 export class APIShift {
@@ -228,7 +253,8 @@ export class APIShift {
     this.recordRoute(entry, attempts, cooldownMs);
   }
 
-  private isRetryableError(error: any): boolean {
+  private isRetryableError(rawError: any): boolean {
+    const error = unwrapError(rawError);
     if (error && typeof error === 'object') {
       const statusCode = error.statusCode ?? error.status ?? error.response?.status ?? error.cause?.status;
       if (statusCode === 429 || statusCode === 503) return true;
@@ -312,28 +338,48 @@ export class APIShift {
     for (const entry of this.orderedCandidates()) {
       attempts += 1;
       try {
-        const result = await streamText({
+        const result = streamText({
           ...params,
           model: entry.model,
+          // streamText reports provider errors (429s included) as `error` parts
+          // and passes them to onError instead of throwing. APIShift handles
+          // those parts itself, so only forward to a caller-supplied handler.
+          onError: (event: any) => (params as any).onError?.(event),
         } as StreamTextParameters);
 
-        const iterator = result.textStream[Symbol.asyncIterator]();
-        const first = await iterator.next();
+        // Peek at the full stream (textStream silently drops error parts) until
+        // the first text arrives, so a rate-limited key fails over before any
+        // output reaches the caller.
+        const parts = result.fullStream[Symbol.asyncIterator]();
+        let firstText: string | undefined;
+        let ended = false;
+        while (firstText === undefined) {
+          const next = await parts.next();
+          if (next.done) {
+            ended = true;
+            break;
+          }
+          const part: any = next.value;
+          if (part.type === 'error') throw part.error;
+          if (part.type === 'text-delta') firstText = part.text;
+        }
 
-        async function* guardedStream() {
-          if (!first.done) yield first.value;
+        async function* guardedTextStream() {
+          if (firstText !== undefined) yield firstText;
+          if (ended) return;
           while (true) {
-            const next = await iterator.next();
-            if (next.done) break;
-            yield next.value;
+            const next = await parts.next();
+            if (next.done) return;
+            const part: any = next.value;
+            // Output already reached the caller, so switching keys now would
+            // duplicate text. Surface the error instead of ending silently.
+            if (part.type === 'error') throw part.error;
+            if (part.type === 'text-delta') yield part.text as string;
           }
         }
 
         this.recordSuccess(entry, attempts);
-        return {
-          ...result,
-          textStream: guardedStream(),
-        };
+        return withTextStream(result, guardedTextStream());
       } catch (error) {
         lastError = error;
         if (!this.isRetryableError(error)) throw error;
@@ -393,8 +439,7 @@ export class APIShift {
 
     const chunks: string[] = [];
     const originalStream = result.textStream;
-    const history = this.history;
-    const memoryStore = this.memoryStore;
+    const self = this;
 
     async function* rememberingStream() {
       for await (const chunk of originalStream) {
@@ -402,14 +447,12 @@ export class APIShift {
         yield chunk;
       }
       const assistantMessage = { role: 'assistant', content: chunks.join('') } as ModelMessage;
-      history.push(assistantMessage);
-      await memoryStore?.saveMessage(assistantMessage);
+      self.history.push(assistantMessage);
+      await self.memoryStore?.saveMessage(assistantMessage);
+      await self.trimHistory();
     }
 
-    return {
-      ...result,
-      textStream: rememberingStream(),
-    };
+    return withTextStream(result, rememberingStream());
   }
 
   async getHistory() {
