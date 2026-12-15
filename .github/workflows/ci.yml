@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python tests (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # The test suite mocks the provider SDKs, so the heavy optional RAG
+      # dependencies (faiss-cpu, sentence-transformers) are not installed here.
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest requests httpx groq google-generativeai typing-extensions
+
+      - name: Run unit tests
+        run: python -m pytest -q -m "not live"
+
+      - name: Build sdist and wheel
+        run: |
+          pip install build
+          python -m build --sdist --wheel .
+
+  js:
+    name: TypeScript build and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./js
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Typecheck
+        run: bun run lint
+
+      - name: Build
+        run: bun run build
+
+      - name: Unit tests
+        run: |
+          if ls test/*.test.ts >/dev/null 2>&1; then
+            bun test test/
+          else
+            echo "No JS unit tests yet."
+          fi
