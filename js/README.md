@@ -115,15 +115,20 @@ Create one model entry per API key/account and give entries from the same provid
 
 ```typescript
 import { APIShift, JsonMemoryStore } from '@apishift/core';
-import { google } from '@ai-sdk/google';
-import { openai } from '@ai-sdk/openai';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createOpenAI } from '@ai-sdk/openai';
+
+// One provider instance per API key/account.
+const geminiAccount1 = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_KEY_1 });
+const geminiAccount2 = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_KEY_2 });
+const openaiAccount = createOpenAI({ apiKey: process.env.OPENAI_KEY });
 
 const shift = new APIShift([
   {
     provider: 'gemini',
     keyIndex: 0,
     name: 'gemini-account-1',
-    model: google('gemini-1.5-flash', { apiKey: process.env.GEMINI_KEY_1 }),
+    model: geminiAccount1('gemini-2.5-flash'),
     free: true,
     priority: 10,
   },
@@ -131,7 +136,7 @@ const shift = new APIShift([
     provider: 'gemini',
     keyIndex: 1,
     name: 'gemini-account-2',
-    model: google('gemini-1.5-flash', { apiKey: process.env.GEMINI_KEY_2 }),
+    model: geminiAccount2('gemini-2.5-flash'),
     free: true,
     priority: 10,
   },
@@ -139,7 +144,7 @@ const shift = new APIShift([
     provider: 'openai',
     keyIndex: 0,
     name: 'openai-fallback',
-    model: openai('gpt-4o-mini', { apiKey: process.env.OPENAI_KEY }),
+    model: openaiAccount('gpt-4o-mini'),
     free: false,
     priority: 100,
   },
