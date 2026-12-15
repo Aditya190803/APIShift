@@ -306,13 +306,15 @@ class Conversation:
         self.history.append(user_message)
         if self.memory_store:
             self.memory_store.append_message(user_message)
-        self.add_to_faiss(message)
         self._trim_history()
 
         attempts = 0
         max_attempts = self._total_key_count()
         last_error: Optional[Exception] = None
+        # Retrieve before indexing the new message, otherwise the best match
+        # for the query is always the query itself.
         context_messages = self._build_context_messages(message)
+        self.add_to_faiss(message)
 
         while attempts < max_attempts:
             provider = self._get_current_provider()
@@ -340,13 +342,15 @@ class Conversation:
         self.history.append(user_message)
         if self.memory_store:
             self.memory_store.append_message(user_message)
-        self.add_to_faiss(message)
         self._trim_history()
 
         attempts = 0
         max_attempts = self._total_key_count()
         last_error: Optional[Exception] = None
+        # Retrieve before indexing the new message, otherwise the best match
+        # for the query is always the query itself.
         context_messages = self._build_context_messages(message)
+        self.add_to_faiss(message)
 
         while attempts < max_attempts:
             provider = self._get_current_provider()
