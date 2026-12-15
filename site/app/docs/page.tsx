@@ -590,22 +590,22 @@ for msg in compiled:
               <CodeBlock
                 label="basic setup"
                 copy={`import { APIShift } from '@apishift/core';
-import { google } from '@ai-sdk/google';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
 
 const orchestrator = new APIShift([
-  { provider: 'gemini', keyIndex: 0, name: 'gemini-key-1', model: google('gemini-1.5-flash', { apiKey: process.env.GEMINI_KEY_1 }) },
-  { provider: 'gemini', keyIndex: 1, name: 'gemini-key-2', model: google('gemini-1.5-flash', { apiKey: process.env.GEMINI_KEY_2 }) },
+  { provider: 'gemini', keyIndex: 0, name: 'gemini-key-1', model: createGoogleGenerativeAI({ apiKey: process.env.GEMINI_KEY_1 })('gemini-2.5-flash') },
+  { provider: 'gemini', keyIndex: 1, name: 'gemini-key-2', model: createGoogleGenerativeAI({ apiKey: process.env.GEMINI_KEY_2 })('gemini-2.5-flash') },
 ], {
   keyStrategy: 'adaptive',
   systemPrompt: 'Continue the same task across key changes.',
 });`}
               >
                 {`import { APIShift } from '@apishift/core';
-import { google } from '@ai-sdk/google';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
 
 const orchestrator = new APIShift([
-  { provider: 'gemini', keyIndex: 0, name: 'gemini-key-1', model: google('gemini-1.5-flash', { apiKey: process.env.GEMINI_KEY_1 }) },
-  { provider: 'gemini', keyIndex: 1, name: 'gemini-key-2', model: google('gemini-1.5-flash', { apiKey: process.env.GEMINI_KEY_2 }) },
+  { provider: 'gemini', keyIndex: 0, name: 'gemini-key-1', model: createGoogleGenerativeAI({ apiKey: process.env.GEMINI_KEY_1 })('gemini-2.5-flash') },
+  { provider: 'gemini', keyIndex: 1, name: 'gemini-key-2', model: createGoogleGenerativeAI({ apiKey: process.env.GEMINI_KEY_2 })('gemini-2.5-flash') },
 ], {
   keyStrategy: 'adaptive',
   systemPrompt: 'Continue the same task across key changes.',
