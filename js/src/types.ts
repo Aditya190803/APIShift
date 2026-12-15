@@ -27,10 +27,20 @@ export interface ModelEntry {
   cooldownMs?: number;
 }
 
+export interface LoadedMemory {
+  history: APIShiftMessage[];
+  summary: string;
+  /**
+   * How many messages, from the start of `history`, the summary already
+   * covers. Omit it for stores that do not track it.
+   */
+  summarizedCount?: number;
+}
+
 export interface PersistentMemoryStore {
-  load(): Promise<{ history: APIShiftMessage[]; summary: string }> | { history: APIShiftMessage[]; summary: string };
+  load(): Promise<LoadedMemory> | LoadedMemory;
   saveMessage(message: APIShiftMessage): Promise<void> | void;
-  saveSummary(summary: string): Promise<void> | void;
+  saveSummary(summary: string, summarizedCount?: number): Promise<void> | void;
   clear(): Promise<void> | void;
 }
 

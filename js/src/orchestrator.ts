@@ -96,6 +96,8 @@ export class APIShift {
   private models: ManagedModel[];
   private history: ModelMessage[] = [];
   private summary = '';
+  /** Messages, from the start of the stored log, already folded into `summary`. */
+  private summarizedCount = 0;
   private options: Required<Omit<APIShiftOptions, 'memoryStore' | 'tokenCounter'>> & Pick<APIShiftOptions, 'tokenCounter'>;
   private memoryStore?: PersistentMemoryStore;
   private ready: Promise<void>;
@@ -153,8 +155,18 @@ export class APIShift {
   private async loadMemory() {
     if (!this.memoryStore) return;
     const loaded = await this.memoryStore.load();
-    this.history = loaded.history ?? [];
+    const messages = loaded.history ?? [];
     this.summary = loaded.summary ?? '';
+    // Stores written before summarizedCount existed: every message beyond the
+    // newest maxHistoryLength had already been summarized when it was trimmed.
+    const summarizedCount =
+      loaded.summarizedCount ??
+      (this.summary ? Math.max(0, messages.length - this.options.maxHistoryLength) : 0);
+    this.summarizedCount = Math.min(summarizedCount, messages.length);
+    this.history = messages.slice(this.summarizedCount);
+    // A smaller maxHistoryLength than last time leaves extra messages; fold
+    // only those into the summary.
+    await this.trimHistory();
   }
 
   private sortModels() {
@@ -280,7 +292,8 @@ export class APIShift {
       .join('\n');
     const combined = `${this.summary}\n${rendered}`.trim();
     this.summary = combined.slice(-this.options.summaryMaxChars);
-    await this.memoryStore?.saveSummary(this.summary);
+    this.summarizedCount += messages.length;
+    await this.memoryStore?.saveSummary(this.summary, this.summarizedCount);
   }
 
   private async trimHistory() {
@@ -469,6 +482,7 @@ export class APIShift {
     await this.ready;
     this.history = [];
     this.summary = '';
+    this.summarizedCount = 0;
     await this.memoryStore?.clear();
   }
 }
